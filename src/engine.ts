@@ -251,7 +251,7 @@ const DELIVERABLE_NOUNS: { re: string; type: ProjectType; name: string }[] = [
   { re: 'web ?site|web ?page|site', type: 'website', name: 'Website' },
   { re: 'portfolio(?: site| website)?', type: 'website', name: 'Portfolio' },
   { re: 'blog', type: 'website', name: 'Blog' },
-  { re: 'web ?app(?:lication)?|saas|web platform|platform|portal|crm|dashboard|admin panel', type: 'app', name: 'Web application' },
+  { re: 'web ?app(?:lication)?|saas(?: platform| product| app(?:lication)?)?|web platform|platform|portal|crm|dashboard|admin panel', type: 'app', name: 'Web application' },
   { re: '(?:mobile|android|ios|iphone|cross[- ]platform) app(?:lication)?|mobile application', type: 'app', name: 'Mobile app' },
   { re: 'app(?:lication)?|software|tool|system|bot|chatbot|api|backend|plugin|extension|script|automation|game|prototype', type: 'app', name: 'Application' },
   { re: 'logo(?:s| design)?|brand(?:ing| identity| kit)|business cards?|brochure|flyer|leaflet|poster|banner|packaging|label|app icon|infographic|illustration|mockups?|wireframes?|ui design|social media (?:posts?|graphics|kit)|thumbnail', type: 'design', name: 'Design work' },
@@ -324,7 +324,7 @@ function wordsToNum(s: string): string {
 function detectQuantities(text: string): Raw[] {
   const out: Raw[] = []
   const units = QUANT_UNITS.map((u) => u.re).join('|')
-  const re = new RegExp(`\\b(\\d{1,5}|${Object.keys(NUM_WORDS).join('|')})(?:\\s*[-+]?\\s*)(${units})\\b`, 'gi')
+  const re = new RegExp(`\\b(\\d{1,3}(?:,\\d{3})+|\\d{1,6}|${Object.keys(NUM_WORDS).join('|')})(?:\\s*[-+]?\\s*)(${units})\\b`, 'gi')
   let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
     const unit = m[2]
@@ -386,7 +386,9 @@ const FEATURES: { re: string; name: string; field?: Field }[] = [
   { re: 'bookings?|appointments?|scheduling|reservations?', name: 'Booking' },
   { re: 'search|filters?', name: 'Search / filters' },
   { re: 'chat(?:bot)?|live chat|messaging', name: 'Chat' },
-  { re: '(?:push |email |sms )?notifications?', name: 'Notifications' },
+  { re: '(?:push |email |sms )?notifications?|reminders?', name: 'Notifications' },
+  { re: '[A-Za-z][\\w-]*\\s+integrations?|integrat(?:e|es|ing|ion)\\s+with\\s+[A-Za-z][\\w-]*', name: 'Integration' },
+  { re: '(?:hindi|english|tamil|kannada|marathi|telugu|bengali|gujarati|malayalam|spanish|french|german|arabic)(?:\\s*(?:,|and|&|\\+)\\s*(?:hindi|english|tamil|kannada|marathi|telugu|bengali|gujarati|malayalam|spanish|french|german|arabic))+', name: 'Languages' },
   { re: 'contact form|enquiry form|inquiry form|lead form|forms?', name: 'Forms' },
   { re: 'gallery|image upload|file upload|uploads?', name: 'Gallery / uploads' },
   { re: 'blog|cms|content management', name: 'Content management' },
@@ -523,7 +525,7 @@ function detectBudget(text: string): Raw[] {
       })
       return
     }
-    const hedged = hedgedAt(text, m.index) || /\b(around|about|approx(?:imately)?|roughly|maybe|up to|at most|max(?:imum)?|under|below)\s*$/i.test(windowBefore(text, m.index, 16))
+    const hedged = hedgedAt(text, m.index) || /^\s*(?:or|\/|and\/or)\s+(?:maybe\s+)?(?:\d|₹|rs|\$|usd|inr)/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 16)) || /\b(around|about|approx(?:imately)?|roughly|maybe|up to|at most|max(?:imum)?|under|below)\s*$/i.test(windowBefore(text, m.index, 16))
     out.push({
       label: hedged ? 'unclear' : 'confirmed',
       category: 'Budget',

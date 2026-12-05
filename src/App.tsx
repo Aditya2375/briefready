@@ -186,7 +186,7 @@ export default function App() {
                         tabIndex={0}
                         data-mark={s.ids.join(' ')}
                         className={`mark ${s.tone} ${s.ids.includes(active ?? '') ? 'active' : ''}`}
-                        style={{ ['--d' as string]: `${Math.min(k, 24) * 45}ms` }}
+                        style={{ ['--d' as string]: `${Math.min(k, 12) * 40}ms` }}
                         onClick={() => {
                           const i = s.ids.indexOf(active ?? '')
                           select(s.ids[(i + 1) % s.ids.length], 'text')
@@ -218,6 +218,11 @@ export default function App() {
                   <span className="num">02</span>
                   <h3>What the request settles, and what it does not</h3>
                 </header>
+                {items.length > 0 && items.every((i) => i.label === 'missing') && (
+                  <p className="empty strong">
+                    Nothing in this text states a deliverable, feature, date or budget. Every point below is a decision the client has not made.
+                  </p>
+                )}
                 {visible.length === 0 ? (
                   <p className="empty">Nothing under this filter.</p>
                 ) : (
@@ -437,7 +442,16 @@ function Card(props: {
   const answered = item.answer !== undefined
   const open = item.label !== 'confirmed'
   return (
-    <li className={`card ${item.label} ${active ? 'active' : ''}`} data-card={item.id} onClick={onSelect}>
+    <li
+      className={`card ${item.label} ${active ? 'active' : ''}`}
+      data-card={item.id}
+      tabIndex={0}
+      aria-label={`${LABEL_NAME[item.label]}: ${item.title}`}
+      onClick={onSelect}
+      onFocus={() => {
+        if (!active) onSelect()
+      }}
+    >
       <div className="card-top">
         <span className={`badge ${item.label}`}>{LABEL_NAME[item.label]}</span>
         <span className="cat">{item.category}</span>

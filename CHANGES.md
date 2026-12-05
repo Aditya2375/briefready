@@ -13,3 +13,9 @@
 1. A short explanation and example rewrite for every vague term.
 2. Saved brief history in the browser.
 3. Export to Markdown and PDF.
+
+## Round 2 polish
+- Highlights render as solid spans, so overlapping marks no longer look split mid-word.
+- Cards are keyboard focusable and open on focus.
+- Engine: responsibility verbs, more date forms, thousands separators, languages, integrations, reminders, "X or Y" budgets flagged Unclear.
+- TESTING.md: nine sample requests run through the engine by `scripts/testing-report.ts`.
