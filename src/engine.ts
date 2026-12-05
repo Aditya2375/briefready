@@ -29,8 +29,11 @@ function norm(s: string): string {
   return s.toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
+const ACRONYMS: Record<string, string> = { seo: 'SEO', upi: 'UPI', kyc: 'KYC', crm: 'CRM', api: 'API', apis: 'APIs', cms: 'CMS', ui: 'UI', ux: 'UX', qr: 'QR', pdf: 'PDF', ios: 'iOS', sms: 'SMS', otp: 'OTP', saas: 'SaaS', gst: 'GST', faq: 'FAQ', rbi: 'RBI', gdpr: 'GDPR', hipaa: 'HIPAA', pci: 'PCI' }
+
 function cap(s: string): string {
-  return s.length ? s[0].toUpperCase() + s.slice(1) : s
+  const c = s.length ? s[0].toUpperCase() + s.slice(1) : s
+  return c.replace(/\b(seo|upi|kyc|crm|apis?|cms|ui|ux|qr|pdf|ios|sms|otp|saas|gst|faq|rbi|gdpr|hipaa|pci)\b/gi, (w) => ACRONYMS[w.toLowerCase()])
 }
 
 function windowBefore(text: string, start: number, n = 32): string {
@@ -250,6 +253,7 @@ const DELIVERABLE_NOUNS: { re: string; type: ProjectType; name: string }[] = [
   { re: 'one[- ]page (?:site|website)', type: 'website', name: 'One-page website' },
   { re: 'web ?site|web ?page|site', type: 'website', name: 'Website' },
   { re: 'portfolio(?: site| website)?', type: 'website', name: 'Portfolio' },
+  { re: 'blog posts?|blog articles?', type: 'document', name: 'Blog posts' },
   { re: 'blog', type: 'website', name: 'Blog' },
   { re: 'web ?app(?:lication)?|saas(?: platform| product| app(?:lication)?)?|web platform|platform|portal|crm|dashboard|admin panel', type: 'app', name: 'Web application' },
   { re: '(?:mobile|android|ios|iphone|cross[- ]platform) app(?:lication)?|mobile application', type: 'app', name: 'Mobile app' },
@@ -284,6 +288,10 @@ function detectDeliverables(text: string): { raws: Raw[]; types: ProjectType[] }
       const after = text.slice(m.index + phrase.length, m.index + phrase.length + 20)
       const buildCue = /\b(build|make|create|design|develop|need|want|looking for|require|set up|setup|launch|redo|revamp|rebuild|write|produce|edit|shoot|prepare|deliver|code|ship|craft|get)\b/i.test(before) || /^\s+(for|that|which|to|where)\b/i.test(after)
       if (generic && !buildCue) continue
+      // "for our SaaS", "for my app": the thing is the context, not the deliverable
+      if ((d.type === 'app' || d.type === 'website') && /\bfor\s+$/i.test(text.slice(Math.max(0, m.index - 6), m.index)) && /^(?:saas|platform|portal|app(?:lication)?|software|tool|system|web ?app(?:lication)?|crm|dashboard)$/.test(core)) continue
+      // "logo is done", "we have a logo": already supplied, not asked for
+      if (/^\s*(?:is|are)\s+(?:already\s+)?(?:done|ready|final|sorted|finished|designed|available|provided)\b/i.test(after) || /\b(?:have|has|own|got|provide|send|share|existing|already)\s+(?:a|an|the|our|my|your)?\s*$/i.test(text.slice(Math.max(0, m.index - 22), m.index))) continue
       seen.add(core)
       const hedged = hedgedAt(text, m.index)
       raws.push({
@@ -308,7 +316,7 @@ const QUANT_UNITS: { re: string; field: Field; label: string }[] = [
   { re: 'revisions?|rounds? of (?:changes|edits|revisions|feedback)|edits', field: 'revisions', label: 'Revisions' },
   { re: 'languages?|currencies', field: 'scope', label: 'Languages' },
   { re: 'products?|items|skus|templates?|posts?|logos?|concepts?|variations?|options?|videos?|banners?|users?|roles?|reels?|illustrations?|articles?|chapters?', field: 'scope', label: 'Quantity' },
-  { re: 'seconds?|secs?|minutes?|mins?', field: 'formats', label: 'Length' },
+  { re: 'seconds?|secs?|minutes?|mins?|words?', field: 'formats', label: 'Length' },
 ]
 
 function plural(unit: string, n: string): string {
@@ -324,7 +332,7 @@ function wordsToNum(s: string): string {
 function detectQuantities(text: string): Raw[] {
   const out: Raw[] = []
   const units = QUANT_UNITS.map((u) => u.re).join('|')
-  const re = new RegExp(`\\b(\\d{1,3}(?:,\\d{3})+|\\d{1,6}|${Object.keys(NUM_WORDS).join('|')})(?:\\s*[-+]?\\s*)(${units})\\b`, 'gi')
+  const re = new RegExp(`\\b(\\d{1,3}(?:,\\d{3})+|\\d{1,6}|${Object.keys(NUM_WORDS).join('|')})(?:\\s*[-+]?\\s*)(?:(?:blog|social media|instagram|product|web|linkedin)\\s+)?(${units})\\b`, 'gi')
   let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
     const unit = m[2]
@@ -389,6 +397,10 @@ const FEATURES: { re: string; name: string; field?: Field }[] = [
   { re: '(?:push |email |sms )?notifications?|reminders?', name: 'Notifications' },
   { re: '[A-Za-z][\\w-]*\\s+integrations?|integrat(?:e|es|ing|ion)\\s+with\\s+[A-Za-z][\\w-]*', name: 'Integration' },
   { re: '(?:hindi|english|tamil|kannada|marathi|telugu|bengali|gujarati|malayalam|spanish|french|german|arabic)(?:\\s*(?:,|and|&|\\+)\\s*(?:hindi|english|tamil|kannada|marathi|telugu|bengali|gujarati|malayalam|spanish|french|german|arabic))+', name: 'Languages' },
+  { re: 'biometric(?: login| auth(?:entication)?)?|face id|fingerprint|2fa|otp|two-factor|kyc', name: 'Identity / security' },
+  { re: 'mobile[- ]friendly|responsive|mobile responsive', name: 'Responsive layout' },
+  { re: '(?:background |upbeat |royalty-free )?music|voice-?overs?|subtitles|captions|b-?roll|motion graphics', name: 'Video elements' },
+  { re: '[A-Za-z]+[- ]compliant|compliance|gdpr|hipaa|pci', name: 'Compliance' },
   { re: 'contact form|enquiry form|inquiry form|lead form|forms?', name: 'Forms' },
   { re: 'gallery|image upload|file upload|uploads?', name: 'Gallery / uploads' },
   { re: 'blog|cms|content management', name: 'Content management' },
@@ -411,6 +423,7 @@ function detectFeatures(text: string): Raw[] {
     while ((m = re.exec(text))) {
       const key = norm(m[0])
       if (seen.has(key)) continue
+      if (/^blog$/i.test(m[0]) && /^\s+(?:posts?|articles?)\b/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 12))) continue
       if (FEATURE_BLACKLIST.test(text.slice(Math.max(0, m.index - 8), m.index + m[0].length + 8))) continue
       // "blog" is also a deliverable; leave to the deliverable rule if used as a noun with a build verb
       // "forms" is weak: only keep it with a lead word
@@ -455,7 +468,7 @@ const DATE_CORE = `(?:(?:${DAYS})\\b|(?:(?:the\\s+)?(?:end|middle|mid|start|begi
 
 function detectDates(text: string): Raw[] {
   const out: Raw[] = []
-  const lead = '(?:go[- ]?live(?:\\s+(?:by|on|in))?|by|before|until|till|due(?:\\s+(?:on|by))?|on|within|in|for|launch(?:ing)?(?:\\s+(?:on|by))?|live(?:\\s+(?:on|by))?|deadline(?:\\s+is)?(?:\\s+(?:on|by))?|ready(?:\\s+(?:by|for|on))?|delivered?(?:\\s+(?:by|on))?|starting|from|start(?:ing)?(?:\\s+on)?)'
+  const lead = '(?:(?:timeline|timeframe|time frame|duration|turnaround|deadline)(?:\\s+is)?\\s*:?|go[- ]?live(?:\\s+(?:by|on|in))?|by|before|until|till|due(?:\\s+(?:on|by))?|on|within|in|for|launch(?:ing)?(?:\\s+(?:on|by))?|live(?:\\s+(?:on|by))?|deadline(?:\\s+is)?(?:\\s+(?:on|by))?|ready(?:\\s+(?:by|for|on))?|delivered?(?:\\s+(?:by|on))?|starting|from|start(?:ing)?(?:\\s+on)?)'
   const re = new RegExp(`\\b${lead}\\s+(?:next\\s+|this\\s+|coming\\s+|the\\s+)?(${DATE_CORE})`, 'gi')
   let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
@@ -548,7 +561,7 @@ function detectBudget(text: string): Raw[] {
   return out
 }
 
-const TECH = 'wordpress|shopify|wix|squarespace|webflow|woocommerce|react native|react|next\\.?js|vue|angular|svelte|node(?:\\.?js)?|express|django|flask|laravel|php|python|java|kotlin|swift|flutter|typescript|javascript|ios|android|aws|azure|firebase|supabase|vercel|netlify|stripe|razorpay|paypal|figma|notion|mongodb|mysql|postgres(?:ql)?|tailwind|bootstrap|unity|unreal|shopify|magento|ghost|strapi|cloudflare|godaddy|hostinger|bluehost|canva|photoshop|illustrator|premiere|after effects|final cut|davinci|excel|google sheets|pwa|cross[- ]platform'
+const TECH = 'calendly|zapier|mailchimp|hubspot|slack|whatsapp|twilio|razorpay|zoho|airtable|google analytics|wordpress|shopify|wix|squarespace|webflow|woocommerce|react native|react|next\\.?js|vue|angular|svelte|node(?:\\.?js)?|express|django|flask|laravel|php|python|java|kotlin|swift|flutter|typescript|javascript|ios|android|aws|azure|firebase|supabase|vercel|netlify|stripe|razorpay|paypal|figma|notion|mongodb|mysql|postgres(?:ql)?|tailwind|bootstrap|unity|unreal|shopify|magento|ghost|strapi|cloudflare|godaddy|hostinger|bluehost|canva|photoshop|illustrator|premiere|after effects|final cut|davinci|excel|google sheets|pwa|cross[- ]platform'
 
 function detectTech(text: string): Raw[] {
   const out: Raw[] = []
@@ -558,6 +571,7 @@ function detectTech(text: string): Raw[] {
   while ((m = re.exec(text))) {
     const key = norm(m[0])
     if (seen.has(key)) continue
+    if (/\b(?:like|similar to|inspired by|same as|style of|clone of|copy of)\s+$/i.test(windowBefore(text, m.index, 20))) continue
     seen.add(key)
     const near = windowBefore(text, m.index, 24) + text.slice(m.index + m[0].length, m.index + m[0].length + 20)
     const alt = /\b(or|either|whichever|any|but|instead|rather|alternatively|would be (?:great|nice|good)|fine too|prefer(?:red)?|ok too|okay too)\b/i.test(near)
@@ -582,7 +596,7 @@ function detectResponsibilities(text: string): Raw[] {
   const out: Raw[] = []
   const patterns: { re: RegExp; field: Field }[] = [
     {
-      re: /\b(?:i|we|you|client|the client|they|(?:our|my|the|his|her|their)\s+[a-z]+)(?:'ll|'re going to| will| shall| can| would| am going to)?\s+(?:will\s+)?(?:provide|send|share|supply|give|write|handle|take care of|host|pay|approve|review|deliver|prepare|collect|bring)\b[^.;\n!?]{0,70}/gi,
+      re: /\b(?:i|we|you|client|the client|they|(?:our|my|the|his|her|their)\s+[a-z]+)(?:'ll|'re going to| will| shall| can| would| am going to)?\s+(?:will\s+)?(?:provide|send|share|supply|give|write|handle|take care of|host|pay|approve|review|deliver|prepare|collect|bring|sign[- ]?off(?: on)?|decide)\b[^.;\n!?]{0,70}/gi,
       field: 'content',
     },
     {
@@ -590,7 +604,7 @@ function detectResponsibilities(text: string): Raw[] {
       field: 'content',
     },
     {
-      re: /\b(?:content|copy|photos?|images?|text|footage|assets?|brand assets?|data|designs?)\b[^.;\n!?]{0,15}\b(?:is|are|will be)\s+(?:already\s+)?(?:ready|done|written|prepared|available|final(?:i[sz]ed)?|sorted|with me|in (?:google )?(?:docs?|drive|figma|dropbox))\b[^.;\n!?]{0,30}/gi,
+      re: /\b(?:content|copy|photos?|images?|text|footage|assets?|brand assets?|data|designs?|logo|branding)\b[^.;\n!?]{0,15}\b(?:is|are|will be)\s+(?:already\s+)?(?:ready|done|written|prepared|available|final(?:i[sz]ed)?|sorted|with me|in (?:google )?(?:docs?|drive|figma|dropbox))\b[^.;\n!?]{0,30}/gi,
       field: 'content',
     },
     {
@@ -598,7 +612,7 @@ function detectResponsibilities(text: string): Raw[] {
       field: 'hosting',
     },
     {
-      re: /\b(?:content|copy|photos?|images?|logo|text|data|footage|api keys?|credentials|hosting|domain|assets?)\b[^.;\n!?]{0,25}\b(?:will be|is|are|to be)\s+(?:provided|supplied|sent|shared|handled|written|written|taken care of)\s+by\s+\w+/gi,
+      re: /\b(?:content|copy|photos?|images?|logo|text|data|footage|api keys?|apis?|backend|credentials|hosting|domain|assets?|designs?)\b[^.;\n!?]{0,25}\b(?:will be|is|are|to be)\s+(?:provided|supplied|sent|shared|handled|written|written|taken care of)\s+by\s+\w+/gi,
       field: 'content',
     },
   ]
@@ -631,7 +645,7 @@ function detectAudience(text: string): Raw[] {
   const out: Raw[] = []
   const a = /\bfor\s+(?:my|our|a|an|the)?\s*(?:[a-z-]+\s+){0,3}?(?:customers?|clients?|students?|users?|patients?|members?|teachers?|parents?|kids|farmers?|shoppers?|developers?|freelancers?|businesses|owners?|restaurants?|gyms?|clinics?|startups?|employees|team|audience|buyers?|sellers?|vendors?|drivers?|riders?|tenants?|landlords?|fans|readers|visitors)\b/i
   const b = /\b(?:[A-Za-z-]+\s+)?(?:target audience|audience)\b|\b(?:users?|customers?|clients?)\s+(?:are|will be)\b[^.,;\n!?]{3,60}|\b(?:aimed|targeted) at\b[^.,;\n!?]{3,60}/i
-  const c = /\bfor\s+(?:my|our)\s+(?:small\s+|local\s+|new\s+|family\s+)?[a-z][a-z' -]{2,30}?(?=\s*(?:[.,;!?\n]|and\b|with\b|that\b|which\b|where\b|so\b|$))/i
+  const c = /\bfor\s+(?:my|our)\s+(?:small\s+|local\s+|new\s+|family\s+)?[a-z][a-z' -]{2,30}?(?=\s*(?:[.,;!?\n]|and\b|with\b|that\b|which\b|where\b|so\b|asap\b|pls\b|plz\b|please\b|make\b|need\b|want\b|should\b|must\b|by\b|before\b|in\b|ready\b|live\b|who\b|to\b|$))/i
   for (const [re, kind] of [[a, 'Audience'], [b, 'Audience'], [c, 'Context']] as [RegExp, string][]) {
     const m0 = re.exec(text)
     const m = m0 ? Object.assign([m0[0].replace(/\s+(quickly|asap|soon|now|today|urgently|please|badly)$/i, '')], { index: m0.index }) as unknown as RegExpExecArray : null

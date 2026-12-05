@@ -19,3 +19,10 @@
 - Cards are keyboard focusable and open on focus.
 - Engine: responsibility verbs, more date forms, thousands separators, languages, integrations, reminders, "X or Y" budgets flagged Unclear.
 - TESTING.md: nine sample requests run through the engine by `scripts/testing-report.ts`.
+
+## Round 2 hardening
+- Acronyms keep their capitals (SEO, UPI, KYC, RBI).
+- "Like Stripe" is a reference, not a payment tool. A supplied logo ("Logo is done") is not a deliverable. "For our SaaS" is context. Blog posts are a document.
+- New readings: "Timeline: 3 months", "Deadline: 20 Dec", sign-off and supplied-API responsibilities, word counts, biometric and KYC, compliance, music, mobile-friendly, Calendly and similar tools.
+- Audience spans stop at filler words ("asap", "pls").
+- 33 tests, including 411 generated requests that must never break quote offsets or segment coverage (`src/robustness.test.ts`) and a regression file for each bug above.

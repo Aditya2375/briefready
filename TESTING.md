@@ -8,9 +8,9 @@ There is no user feedback in this version. Feedback sessions with freelancers ar
 | --- | --- | --- | --- | --- | --- |
 | One-line website | website | 1 | 2 | 10 | 3/3 |
 | Logo, casual tone | design | 3 | 4 | 5 | 7/7 |
-| Clinic app | app | 10 | 2 | 6 | 12/12 |
+| Clinic app | app | 12 | 2 | 6 | 14/14 |
 | Video, mostly clear | video | 6 | 1 | 3 | 7/7 |
-| Store with tool choice | store | 5 | 5 | 6 | 10/10 |
+| Store with tool choice | store | 6 | 5 | 6 | 11/11 |
 | Pitch deck | document | 5 | 1 | 4 | 6/6 |
 | Open-ended dashboard | app | 7 | 3 | 8 | 10/10 |
 | Conflicting numbers | other | 0 | 5 | 7 | 5/5 |
