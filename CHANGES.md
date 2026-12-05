@@ -8,11 +8,20 @@
 | Feedback from a few real freelancers | Not yet done | Planned for Round 3 once the three improvements are in. Round 2 includes automated tests with realistic requests instead. |
 | Resolve-and-regenerate loop | Built | Type the client's answer on a point, the brief and questions update. |
 
+## Built after the first Round 2 submission
+
+The three improvements first planned for Round 3 are done, plus one more.
+
+1. Explanation and example rewrites for every vague term (`src/explain.ts`).
+2. Saved projects in the browser, with versions and a change log between any two (`src/store.ts`, `src/Saved.tsx`).
+3. Export: Markdown, print to PDF, and a client questionnaire page whose reply is read back in (`src/exporter.ts`).
+4. Scope guard: compare a later client message with the confirmed brief (`src/scope.ts`).
+
 ## Planned for Round 3
 
-1. A short explanation and example rewrite for every vague term.
-2. Saved brief history in the browser.
-3. Export to Markdown and PDF.
+1. Hindi and Hinglish requests: detectors and vague-word lists for Devanagari and romanised Hindi.
+2. Estimate breakdown: turn the confirmed checklist into hours and a price range from the freelancer's own rate. No figure is invented; the rate and hours are typed in.
+3. Thread mode: paste a whole email thread and see which message first stated each point and which later message changed it.
 
 ## Round 2 polish
 - Highlights render as solid spans, so overlapping marks no longer look split mid-word.
@@ -25,4 +34,9 @@
 - "Like Stripe" is a reference, not a payment tool. A supplied logo ("Logo is done") is not a deliverable. "For our SaaS" is context. Blog posts are a document.
 - New readings: "Timeline: 3 months", "Deadline: 20 Dec", sign-off and supplied-API responsibilities, word counts, biometric and KYC, compliance, music, mobile-friendly, Calendly and similar tools.
 - Audience spans stop at filler words ("asap", "pls").
-- 33 tests, including 411 generated requests that must never break quote offsets or segment coverage (`src/robustness.test.ts`) and a regression file for each bug above.
+- 33 tests at that point, including 411 generated requests that must never break quote offsets or segment coverage (`src/robustness.test.ts`) and a regression file for each bug above.
+
+## Round 2 additions
+- 66 tests now. New files cover the explanations, saved projects (including damaged storage), the change log, Markdown export, questionnaire escaping and script validity, the reply round trip with its fingerprint, and the scope guard on odd input.
+- The question list is built once (`questionList`) and feeds both the message text and the questionnaire, so they cannot drift apart.
+- The Markdown export switches its code fence if the request contains triple backticks.

@@ -48,7 +48,7 @@ function hedgedAt(text: string, start: number): boolean {
 
 /* ---------- vague wording ---------- */
 
-interface VagueRule {
+export interface VagueRule {
   re: RegExp
   field: Field
   priority: 1 | 2 | 3
@@ -56,7 +56,7 @@ interface VagueRule {
   question: (term: string) => string
 }
 
-const VAGUE: VagueRule[] = [
+export const VAGUE: VagueRule[] = [
   {
     re: /\b(modern|contemporary|sleek|stylish|trendy|fresh|cool|awesome|beautiful|pretty|attractive|elegant|energetic|engaging|playful|vibrant|dynamic|exciting|impactful|punchy|bold|nice[- ]looking|nice|catchy|eye[- ]catching|premium|professional|high[- ]quality|good[- ]looking|great|good|polished|classy)\b/gi,
     field: 'style',
@@ -1120,27 +1120,50 @@ export function openItems(items: Item[]): Item[] {
   return items.filter((i) => i.label !== 'confirmed' && i.question)
 }
 
-export function buildQuestions(items: Item[]): string {
+export interface QuestionLine {
+  /** Every point this question settles. A merged look-and-feel question settles several. */
+  ids: string[]
+  q: string
+  p: 1 | 2 | 3
+}
+
+/** The ranked, de-duplicated questions. Both the message text and the client questionnaire read this list. */
+export function questionList(items: Item[]): QuestionLine[] {
   const open = openItems(items)
     .map((i, idx) => ({ i, idx }))
     .sort((a, b) => a.i.priority - b.i.priority || a.idx - b.idx)
-  const seen = new Set<string>()
-  const qs: { q: string; p: number }[] = []
+  const seen = new Map<string, QuestionLine>()
+  const qs: QuestionLine[] = []
   // look-and-feel words ("modern", "good", "nice") all ask the same thing, so ask once
   const styleWords = open.filter(({ i }) => i.category === 'Wording' && i.field === 'style' && i.quote && !i.title.startsWith('Reference'))
   const styleFirst = styleWords[0]?.i.id
+  let styleLine: QuestionLine | null = null
   for (const { i } of open) {
     if (styleWords.length > 1 && styleWords.some((w) => w.i.id === i.id)) {
-      if (i.id !== styleFirst) continue
+      if (i.id !== styleFirst) {
+        styleLine?.ids.push(i.id)
+        continue
+      }
       const terms = [...new Set(styleWords.map((w) => `"${w.i.quote!.trim().toLowerCase()}"`))]
-      qs.push({ q: `You used ${terms.join(', ')} for the look. Can you share two or three sites, apps or designs you like, and one you do not?`, p: 2 })
+      styleLine = { ids: [i.id], q: `You used ${terms.join(', ')} for the look. Can you share two or three sites, apps or designs you like, and one you do not?`, p: 2 }
+      qs.push(styleLine)
       continue
     }
     const k = norm(i.question)
-    if (seen.has(k)) continue
-    seen.add(k)
-    qs.push({ q: i.question, p: i.priority })
+    const prior = seen.get(k)
+    if (prior) {
+      prior.ids.push(i.id)
+      continue
+    }
+    const line: QuestionLine = { ids: [i.id], q: i.question, p: i.priority }
+    seen.set(k, line)
+    qs.push(line)
   }
+  return qs
+}
+
+export function buildQuestions(items: Item[]): string {
+  const qs = questionList(items)
   if (!qs.length) return 'No open questions. Every point has been confirmed.\n'
   const tag = (p: number) => (p === 1 ? 'Needed first' : p === 2 ? 'Needed before I quote' : 'Can wait')
   const lines: string[] = ['Hi, thanks for sending this over. Before I start, a few questions so we both expect the same result:', '']

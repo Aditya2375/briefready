@@ -9,6 +9,13 @@ import {
   buildSegments,
   sanitize,
 } from './engine'
+import { explain } from './explain'
+import { applyReply, buildMarkdown, buildQuestionnaireHtml, fileSafe, parseReply, questionnaireLines, signature } from './exporter'
+import { changeNote, scopeGuard } from './scope'
+import type { ScopeFinding } from './scope'
+import Saved from './Saved'
+import { defaultName, loadProjects, persist, removeProject, removeVersion, saveVersion } from './store'
+import type { KV, Project, Version } from './store'
 import type { Item, Label, ProjectType } from './types'
 
 const LABEL_NAME: Record<Label, string> = { confirmed: 'Confirmed', unclear: 'Unclear', missing: 'Missing' }
@@ -44,6 +51,28 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+function storage(): KV | null {
+  try {
+    const ls = window.localStorage
+    ls.getItem('briefready.probe')
+    return ls
+  } catch {
+    return null
+  }
+}
+
+function download(name: string, mime: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
 export default function App() {
   const [draft, setDraft] = useState('')
   const [request, setRequest] = useState<string | null>(null)
@@ -55,6 +84,15 @@ export default function App() {
   const [questionsEdit, setQuestionsEdit] = useState<string | null>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState('')
+  const kv = useMemo(() => storage(), [])
+  const [projects, setProjects] = useState<Project[]>(() => loadProjects(storage()))
+  const [projectId, setProjectId] = useState<string | null>(null)
+  const [projectName, setProjectName] = useState('')
+  const [savedOpen, setSavedOpen] = useState(false)
+  const [replyText, setReplyText] = useState('')
+  const [laterText, setLaterText] = useState('')
+  const [findings, setFindings] = useState<ScopeFinding[] | null>(null)
+  const [noteEdit, setNoteEdit] = useState<string | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const resultsRef = useRef<HTMLDivElement>(null)
 
@@ -77,6 +115,8 @@ export default function App() {
       setBriefEdit(null)
       setQuestionsEdit(null)
       setTicked(new Set())
+      setFindings(null)
+      setLaterText('')
       window.requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' }))
     },
     [],
@@ -99,6 +139,97 @@ export default function App() {
     setItems((prev) => prev.filter((i) => i.id !== id))
     setActive((a) => (a === id ? null : a))
   }
+
+  const nameNow = projectName.trim() || defaultName(request ?? '')
+
+  const saveNow = () => {
+    if (request === null) return
+    const r = saveVersion(projects, projectId, nameNow, { request, type, items, briefEdit, questionsEdit })
+    if (!persist(kv, r.projects)) {
+      say('Could not save here. Use Download instead.')
+      return
+    }
+    setProjects(r.projects)
+    setProjectId(r.projectId)
+    setProjectName(r.projects.find((p) => p.id === r.projectId)?.name ?? nameNow)
+    const n = r.projects.find((p) => p.id === r.projectId)?.versions.length ?? 1
+    say(`Saved as version ${n}`)
+  }
+
+  const openVersion = (p: Project, v: Version) => {
+    setRequest(v.request)
+    setItems(v.items)
+    setType(v.type)
+    setBriefEdit(v.briefEdit)
+    setQuestionsEdit(v.questionsEdit)
+    setProjectId(p.id)
+    setProjectName(p.name)
+    setActive(null)
+    setFilter('all')
+    setTicked(new Set())
+    setSavedOpen(false)
+    setFindings(null)
+    setLaterText('')
+    window.requestAnimationFrame(() => window.scrollTo({ top: 0 }))
+  }
+
+  const deleteProject = (id: string) => {
+    const next = removeProject(projects, id)
+    persist(kv, next)
+    setProjects(next)
+    if (projectId === id) setProjectId(null)
+  }
+  const deleteVersion = (pid: string, vid: string) => {
+    const next = removeVersion(projects, pid, vid)
+    persist(kv, next)
+    setProjects(next)
+    if (!next.some((p) => p.id === pid) && projectId === pid) setProjectId(null)
+  }
+
+  const exportInput = () => ({
+    name: nameNow, type, request: request ?? '', items, brief: briefText, checklist, ticked, questions: questionsText,
+  })
+  const downloadMarkdown = () => {
+    download(`${fileSafe(nameNow)}-brief.md`, 'text/markdown', buildMarkdown(exportInput()))
+    say('Markdown downloaded')
+  }
+  const downloadQuestionnaire = () => {
+    const lines = questionnaireLines(items)
+    if (!lines.length) {
+      say('Nothing is open, so there is nothing to ask')
+      return
+    }
+    download(`${fileSafe(nameNow)}-questions.html`, 'text/html', buildQuestionnaireHtml(nameNow, lines, signature(request ?? '', items)))
+    say('Questionnaire downloaded. Send the file to your client.')
+  }
+  const importReply = () => {
+    const parsed = parseReply(replyText)
+    if (!parsed || !parsed.answers.length) {
+      say('No answers found. Paste the whole block, starting with BRIEFREADY REPLY.')
+      return
+    }
+    if (parsed.sig !== signature(request ?? '', items)) {
+      say('This reply was written for a different version of the request, so it was not applied.')
+      return
+    }
+    const r = applyReply(items, parsed.answers)
+    if (!r.applied) {
+      say('Every point in that reply is already confirmed.')
+      return
+    }
+    setItems(r.items)
+    setReplyText('')
+    say(`${r.applied} point${r.applied === 1 ? '' : 's'} confirmed from the client's reply`)
+  }
+
+  const compareLater = () => {
+    const t = sanitize(laterText)
+    if (!t.trim()) return
+    setFindings(scopeGuard(items, t))
+    setNoteEdit(null)
+  }
+  const generatedNote = useMemo(() => (findings ? changeNote(findings) : ''), [findings])
+  const noteText = noteEdit ?? generatedNote
 
   const select = (id: string, from: 'text' | 'card') => {
     setActive(id)
@@ -128,10 +259,16 @@ export default function App() {
           <span className="brand-name">BriefReady</span>
         </div>
         <p className="top-note">Paste a request. Get a brief. Send the questions.</p>
+        <button className="ghost small top-saved" onClick={() => setSavedOpen((o) => !o)} aria-expanded={savedOpen}>
+          Saved ({projects.length})
+        </button>
       </header>
       <div className="ruler" aria-hidden="true" />
 
       <main id="main">
+        {savedOpen && (
+          <Saved projects={projects} currentId={projectId} available={kv !== null} onOpen={openVersion} onDeleteProject={deleteProject} onDeleteVersion={deleteVersion} onClose={() => setSavedOpen(false)} />
+        )}
         {request === null ? (
           <Landing draft={draft} setDraft={setDraft} onReview={() => review(draft)} onSample={(t) => { setDraft(t); review(t) }} />
         ) : (
@@ -156,17 +293,26 @@ export default function App() {
                 <a href="#brief">Brief</a>
                 <a href="#checklist">Checklist</a>
                 <a href="#qs">Questions</a>
+                <a href="#guard">Scope guard</a>
               </nav>
               <div className="bar-actions">
+                <button className="primary small" onClick={saveNow}>
+                  Save version
+                </button>
                 <button className="ghost" onClick={() => { setDraft(request); setRequest(null) }}>
                   Edit request
                 </button>
-                <button className="ghost" onClick={() => { setDraft(''); setRequest(null) }}>
+                <button className="ghost" onClick={() => { setDraft(''); setRequest(null); setProjectId(null); setProjectName('') }}>
                   New request
                 </button>
               </div>
             </div>
 
+            <div className="namebar">
+              <label htmlFor="pname">Project name</label>
+              <input id="pname" type="text" maxLength={120} value={projectName} placeholder={defaultName(request)} onChange={(e) => setProjectName(e.target.value)} />
+              {projectId && <span className="note">Saving adds a new version to this project.</span>}
+            </div>
             <section className="review" aria-labelledby="h-review">
               <h2 id="h-review" className="sr-only">
                 Review
@@ -335,13 +481,128 @@ export default function App() {
                   )}
                 </div>
               </article>
+              <article className="sheet out share" id="share">
+                <header className="sheet-head">
+                  <span className="num">06</span>
+                  <h3>Export and share</h3>
+                </header>
+                <p className="hint">Everything is made in this page. Nothing is uploaded.</p>
+                <div className="share-grid">
+                  <div>
+                    <h4>Take it with you</h4>
+                    <p className="note">One Markdown file with the brief, checklist, questions, every point and the original request. Or print it, and choose Save as PDF.</p>
+                    <div className="row">
+                      <button className="primary" onClick={downloadMarkdown}>
+                        Download Markdown
+                      </button>
+                      <button className="ghost" onClick={() => window.print()}>
+                        Print or save as PDF
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <h4>Let the client answer</h4>
+                    <p className="note">A single page of your open questions, with answer boxes. Send the file. The client types answers and sends you one block of text. It makes no network calls.</p>
+                    <div className="row">
+                      <button className="primary" onClick={downloadQuestionnaire}>
+                        Download questionnaire
+                      </button>
+                    </div>
+                    <label className="reply-label" htmlFor="client-reply">
+                      Paste the client's reply
+                    </label>
+                    <textarea id="client-reply" className="paper mono" rows={4} value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder={'BRIEFREADY REPLY v1 1a2b3c4d\n#p3: Like zomato.com\n#p7: 20 December'} />
+                    <div className="row">
+                      <button className="ghost" onClick={importReply} disabled={!replyText.trim()}>
+                        Apply answers
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </article>
+
+              <article className="sheet out guard" id="guard">
+                <header className="sheet-head">
+                  <span className="num">07</span>
+                  <h3>Scope guard</h3>
+                </header>
+                <p className="hint">The client writes again later. Paste the message and see what it adds or changes compared with the confirmed points.</p>
+                <label className="sr-only" htmlFor="later">
+                  A later message from the client
+                </label>
+                <textarea id="later" className="paper mono" rows={4} maxLength={MAX_CHARS} value={laterText} onChange={(e) => { setLaterText(e.target.value); setFindings(null) }} placeholder="Paste the client's later message here" />
+                <div className="row">
+                  <button className="primary" onClick={compareLater} disabled={!laterText.trim()}>
+                    Compare with the brief
+                  </button>
+                </div>
+                {findings !== null && (
+                  <div className="guard-out" aria-live="polite">
+                    {findings.length === 0 ? (
+                      <p className="empty">Nothing new. Everything this message states was already agreed.</p>
+                    ) : (
+                      <ul className="findings-list">
+                        {findings.map((f, k) => (
+                          <li key={k} className={`gf ${f.kind}`}>
+                            <span className="gf-kind">{f.kind === 'new' ? 'New work' : f.kind === 'stated' ? 'Newly stated' : 'Differs'}</span>
+                            <span className="gf-text">
+                              {f.kind === 'conflict' ? (
+                                <>
+                                  Agreed: {f.agreed!.answer ?? f.agreed!.title.replace(/^[^:]+:\s*/, '')}. Now: &ldquo;{f.now.quote!.trim()}&rdquo;
+                                </>
+                              ) : (
+                                <>&ldquo;{f.now.quote!.trim()}&rdquo;</>
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <label className="reply-label" htmlFor="note">
+                      Reply to send
+                    </label>
+                    <textarea id="note" className="paper" rows={Math.min(18, Math.max(6, noteText.split('\n').length + 1))} value={noteText} onChange={(e) => setNoteEdit(e.target.value)} />
+                    <div className="row">
+                      <button className="primary" onClick={async () => say((await copyText(noteText)) ? 'Reply copied' : 'Copy failed, select the text and copy it')}>
+                        Copy reply
+                      </button>
+                      {noteEdit !== null && (
+                        <button className="ghost" onClick={() => setNoteEdit(null)}>
+                          Rebuild
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
             </section>
           </div>
         )}
       </main>
 
+      {request !== null && (
+        <section className="print-doc" aria-hidden="true">
+          <h1>{nameNow}</h1>
+          <p className="print-meta">
+            {TYPE_NAME[type]}. {counts.confirmed} confirmed, {counts.unclear} unclear, {counts.missing} missing.
+          </p>
+          <h2>Draft brief</h2>
+          <pre>{briefText}</pre>
+          <h2>Deliverables checklist</h2>
+          <ul>
+            {checklist.map((c) => (
+              <li key={c.id}>
+                {ticked.has(c.id) ? '[x]' : '[ ]'} {c.text}
+              </li>
+            ))}
+          </ul>
+          <h2>Questions for the client</h2>
+          <pre>{questionsText}</pre>
+        </section>
+      )}
+
       <footer className="foot">
-        <p>Nothing you paste leaves this page. No account, no server, no tracking.</p>
+        <p>Nothing you paste leaves this page. No account, no server, no tracking. Work is stored only if you press Save version, and only in this browser.</p>
         <p>Points come from rules, not guesses: every Confirmed or Unclear point carries the client's own words.</p>
       </footer>
       <div className="toast" role="status" aria-live="polite">
@@ -426,6 +687,39 @@ function Landing(props: { draft: string; setDraft: (s: string) => void; onReview
         </div>
       </form>
     </div>
+  )
+}
+
+function Why({ item }: { item: Item }) {
+  const e = useMemo(() => explain(item), [item])
+  const [copied, setCopied] = useState<number | null>(null)
+  if (!e) return null
+  return (
+    <details className="explain" onClick={(ev) => ev.stopPropagation()}>
+      <summary>Why this is vague, and what to ask for instead</summary>
+      <p className="explain-why">{e.why}</p>
+      <p className="explain-lead">The client could say:</p>
+      <ul className="rewrites">
+        {e.rewrites.map((r, k) => (
+          <li key={k}>
+            <span>{r}</span>
+            <button
+              className="link"
+              onClick={async (ev) => {
+                ev.stopPropagation()
+                if (await copyText(r)) {
+                  setCopied(k)
+                  window.setTimeout(() => setCopied(null), 1400)
+                }
+              }}
+            >
+              {copied === k ? 'Copied' : 'Copy'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="note">Fill the parts in angle brackets with the client before using one.</p>
+    </details>
   )
 }
 
@@ -525,6 +819,7 @@ function Card(props: {
         </blockquote>
       )}
       <p className="why">{item.note}</p>
+      {open && <Why item={item} />}
       {open && item.question && !active && (
         <p className="peek">
           <span>Ask:</span> {item.question}
