@@ -1,0 +1,15 @@
+# Changes from the Round 1 plan
+
+| Plan | Built | Why |
+| --- | --- | --- |
+| Next.js, React, Tailwind CSS | Vite, React, plain CSS | A static single page needs no server framework. Smaller bundle, simple free hosting on GitHub Pages. |
+| Rule layer plus one language-model call that returns JSON with verbatim quotes | Rule layer only, with quote verification | A model call needs a secret key behind a server. The rule layer already covers the workflow and gives repeatable results. The quote check stayed. |
+| Deploy on Vercel | GitHub Pages | Free, no build minutes, deploys from a branch. |
+| Feedback from a few real freelancers | Not yet done | Planned for Round 3 once the three improvements are in. Round 2 includes automated tests with realistic requests instead. |
+| Resolve-and-regenerate loop | Built | Type the client's answer on a point, the brief and questions update. |
+
+## Planned for Round 3
+
+1. A short explanation and example rewrite for every vague term.
+2. Saved brief history in the browser.
+3. Export to Markdown and PDF.
