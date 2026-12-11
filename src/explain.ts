@@ -1,4 +1,5 @@
 import { VAGUE } from './engine'
+import { hiExplain } from './hindi'
 import type { Item } from './types'
 
 export interface Explanation {
@@ -136,6 +137,9 @@ function trim(t: string): string {
 export function explain(item: Item): Explanation | null {
   if (item.label === 'confirmed' || !item.quote) return null
   const quote = item.quote.trim()
+  // A Hindi or Hinglish term is explained in the language it was written in, because these words go back to that client.
+  const hi = hiExplain(quote)
+  if (hi) return hi
   if (/^Hedged:/.test(item.title)) return HEDGE(quote)
   if (/^Reference/.test(item.title)) {
     return {

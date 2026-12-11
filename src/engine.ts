@@ -1,8 +1,10 @@
 import type { Category, Field, Item, Label, ProjectType } from './types'
+import { detectLang, hiDeliverables, hiRaws } from './hindi'
+import type { Lang } from './hindi'
 
 export const MAX_CHARS = 12000
 
-interface Raw {
+export interface Raw {
   label: Label
   category: Category
   field: Field
@@ -469,7 +471,7 @@ const DATE_CORE = `(?:(?:${DAYS})\\b|(?:(?:the\\s+)?(?:end|middle|mid|start|begi
 function detectDates(text: string): Raw[] {
   const out: Raw[] = []
   const lead = '(?:(?:timeline|timeframe|time frame|duration|turnaround|deadline)(?:\\s+is)?\\s*:?|go[- ]?live(?:\\s+(?:by|on|in))?|by|before|until|till|due(?:\\s+(?:on|by))?|on|within|in|for|launch(?:ing)?(?:\\s+(?:on|by))?|live(?:\\s+(?:on|by))?|deadline(?:\\s+is)?(?:\\s+(?:on|by))?|ready(?:\\s+(?:by|for|on))?|delivered?(?:\\s+(?:by|on))?|starting|from|start(?:ing)?(?:\\s+on)?)'
-  const re = new RegExp(`\\b${lead}\\s+(?:next\\s+|this\\s+|coming\\s+|the\\s+)?(${DATE_CORE})`, 'gi')
+  const re = new RegExp(`\\b${lead}\\s+(?:now\\s+|next\\s+|this\\s+|coming\\s+|the\\s+)?(${DATE_CORE})`, 'gi')
   let m: RegExpExecArray | null
   while ((m = re.exec(text))) {
     const core = m[1]
@@ -893,6 +895,8 @@ export interface Analysis {
   items: Item[]
   type: ProjectType
   sentences: number
+  /** English, Hindi or Hinglish, from the script and the words used. */
+  lang: Lang
 }
 
 export function sanitize(input: string): string {
@@ -902,9 +906,13 @@ export function sanitize(input: string): string {
 export function analyse(rawText: string): Analysis {
   const text = sanitize(rawText)
   const { raws: deliv, types } = detectDeliverables(text)
-  const type = projectTypeOf(types)
+  const lang = detectLang(text)
+  // a request written in Hindi or Hinglish also gets the Devanagari deliverable nouns
+  const hi = lang === 'en' ? { raws: [] as Raw[], types: [] as ProjectType[] } : hiDeliverables(text)
+  const type = projectTypeOf([...types, ...hi.types])
   let raws: Raw[] = [
     ...deliv,
+    ...hi.raws,
     ...detectQuantities(text),
     ...detectNamedPages(text),
     ...detectFeatures(text),
@@ -917,6 +925,8 @@ export function analyse(rawText: string): Analysis {
     ...detectVague(text),
     ...detectHedges(text),
     ...detectReferences(text),
+    // Hindi and Hinglish wording, only when the request is written that way
+    ...(lang === 'en' ? [] : hiRaws(text)),
   ]
   // a thing the client says they will supply is not a thing we are asked to make
   const resp = raws.filter((r) => r.category === 'Responsibility')
@@ -995,8 +1005,9 @@ export function analyse(rawText: string): Analysis {
   }))
 
   const verified = verifyItems(items, text)
-  const sentences = (text.match(/[^.!?\n]+[.!?]?/g) ?? []).filter((s) => s.trim().length > 0).length
-  return { items: verified, type, sentences }
+  // Devanagari ends a sentence with a danda (।), which the English punctuation set does not include
+  const sentences = (text.match(/[^.!?\n।]+[.!?।]?/g) ?? []).filter((s) => s.trim().length > 0).length
+  return { items: verified, type, sentences, lang }
 }
 
 /**

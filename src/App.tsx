@@ -13,6 +13,12 @@ import { explain } from './explain'
 import { applyReply, buildMarkdown, buildQuestionnaireHtml, fileSafe, parseReply, questionnaireLines, signature } from './exporter'
 import { changeNote, scopeGuard } from './scope'
 import type { ScopeFinding } from './scope'
+import { CURRENCIES, DEFAULT_SETTINGS, computeEstimate, estimateMarkdown, formatHours, formatMoney } from './estimate'
+import type { Currency, EstSettings } from './estimate'
+import { THREAD_MAX, analyseThread, threadSummary } from './thread'
+import type { ThreadResult } from './thread'
+import { clearCurrent, loadCurrent, saveCurrent } from './autosave'
+import { HI_SAMPLES, LANG_NAME, detectLang } from './hindi'
 import Saved from './Saved'
 import { defaultName, loadProjects, persist, removeProject, removeVersion, saveVersion } from './store'
 import type { KV, Project, Version } from './store'
@@ -74,25 +80,31 @@ function download(name: string, mime: string, text: string) {
 }
 
 export default function App() {
+  // Whatever was on screen last time, restored from this browser before the first render.
+  const kv = useMemo(() => storage(), [])
+  const restored = useMemo(() => loadCurrent(kv), [kv])
   const [draft, setDraft] = useState('')
-  const [request, setRequest] = useState<string | null>(null)
-  const [items, setItems] = useState<Item[]>([])
-  const [type, setType] = useState<ProjectType>('other')
+  const [request, setRequest] = useState<string | null>(restored?.request ?? null)
+  const [items, setItems] = useState<Item[]>(restored?.items ?? [])
+  const [type, setType] = useState<ProjectType>(restored?.type ?? 'other')
   const [active, setActive] = useState<string | null>(null)
   const [filter, setFilter] = useState<Label | 'all'>('all')
-  const [briefEdit, setBriefEdit] = useState<string | null>(null)
-  const [questionsEdit, setQuestionsEdit] = useState<string | null>(null)
-  const [ticked, setTicked] = useState<Set<string>>(new Set())
+  const [briefEdit, setBriefEdit] = useState<string | null>(restored?.briefEdit ?? null)
+  const [questionsEdit, setQuestionsEdit] = useState<string | null>(restored?.questionsEdit ?? null)
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set(restored?.ticked ?? []))
   const [toast, setToast] = useState('')
-  const kv = useMemo(() => storage(), [])
   const [projects, setProjects] = useState<Project[]>(() => loadProjects(storage()))
-  const [projectId, setProjectId] = useState<string | null>(null)
-  const [projectName, setProjectName] = useState('')
+  const [projectId, setProjectId] = useState<string | null>(restored?.projectId ?? null)
+  const [projectName, setProjectName] = useState(restored?.projectName ?? '')
   const [savedOpen, setSavedOpen] = useState(false)
   const [replyText, setReplyText] = useState('')
   const [laterText, setLaterText] = useState('')
   const [findings, setFindings] = useState<ScopeFinding[] | null>(null)
   const [noteEdit, setNoteEdit] = useState<string | null>(null)
+  const [est, setEst] = useState<EstSettings>(restored?.estimate ?? DEFAULT_SETTINGS)
+  const [hours, setHours] = useState<Record<string, string>>(restored?.hours ?? {})
+  const [threadText, setThreadText] = useState(restored?.threadText ?? '')
+  const [thread, setThread] = useState<ThreadResult | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const resultsRef = useRef<HTMLDivElement>(null)
 
@@ -105,7 +117,10 @@ export default function App() {
   const review = useCallback(
     (raw: string) => {
       const text = sanitize(raw)
-      if (!text.trim()) return
+      if (!text.trim()) {
+        say('Paste a request first.')
+        return
+      }
       const a = analyse(text)
       setRequest(text)
       setItems(a.items)
@@ -117,9 +132,13 @@ export default function App() {
       setTicked(new Set())
       setFindings(null)
       setLaterText('')
+      setHours({})
+      setThread(null)
+      setThreadText('')
+      if (raw.length > MAX_CHARS) say(`Only the first ${MAX_CHARS.toLocaleString()} characters were reviewed`)
       window.requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' }))
     },
-    [],
+    [say],
   )
 
   const counts = useMemo(() => {
@@ -132,6 +151,37 @@ export default function App() {
   const generatedQuestions = useMemo(() => buildQuestions(items), [items])
   const checklist = useMemo(() => buildChecklist(items, type), [items, type])
   const segments = useMemo(() => (request ? buildSegments(request, items) : []), [request, items])
+  const lang = useMemo(() => (request ? detectLang(request) : 'en'), [request])
+  const estimate = useMemo(() => computeEstimate(checklist, est, hours), [checklist, est, hours])
+
+  // Keep the work in this browser, so a refresh does not lose it. Deliberately short: one timer, no writes per keystroke.
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      saveCurrent(kv, {
+        request,
+        type,
+        items,
+        briefEdit,
+        questionsEdit,
+        ticked: [...ticked],
+        projectId,
+        projectName,
+        estimate: est,
+        hours,
+        threadText,
+      })
+    }, 250)
+    return () => window.clearTimeout(t)
+  }, [kv, request, type, items, briefEdit, questionsEdit, ticked, projectId, projectName, est, hours, threadText])
+
+  const readThread = () => {
+    if (!threadText.trim()) {
+      say('Paste the thread first')
+      return
+    }
+    setThread(analyseThread(threadText))
+  }
+  const setHoursFor = (id: string, v: string) => setHours((prev) => ({ ...prev, [id]: v }))
 
   const updateItem = (id: string, patch: Partial<Item>) =>
     setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)))
@@ -190,7 +240,8 @@ export default function App() {
     name: nameNow, type, request: request ?? '', items, brief: briefText, checklist, ticked, questions: questionsText,
   })
   const downloadMarkdown = () => {
-    download(`${fileSafe(nameNow)}-brief.md`, 'text/markdown', buildMarkdown(exportInput()))
+    const tail = `\n${estimateMarkdown(estimate, est)}${thread ? `\n## What changed across the thread\n\n${threadSummary(thread)}` : ''}`
+    download(`${fileSafe(nameNow)}-brief.md`, 'text/markdown', buildMarkdown(exportInput()) + tail)
     say('Markdown downloaded')
   }
   const downloadQuestionnaire = () => {
@@ -276,7 +327,10 @@ export default function App() {
             <div className="bar">
               <div className="bar-left">
                 <p className="eyebrow">Reviewed as</p>
-                <p className="bar-type">{TYPE_NAME[type]}</p>
+                <p className="bar-type">
+                  {TYPE_NAME[type]}
+                  {lang !== 'en' && <span className="lang-chip">{LANG_NAME[lang]} request</span>}
+                </p>
               </div>
               <div className="filters" role="group" aria-label="Filter points by label">
                 <button className={`chip ${filter === 'all' ? 'on' : ''}`} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
@@ -293,6 +347,8 @@ export default function App() {
                 <a href="#brief">Brief</a>
                 <a href="#checklist">Checklist</a>
                 <a href="#qs">Questions</a>
+                <a href="#estimate">Estimate</a>
+                <a href="#thread">Thread</a>
                 <a href="#guard">Scope guard</a>
               </nav>
               <div className="bar-actions">
@@ -302,7 +358,7 @@ export default function App() {
                 <button className="ghost" onClick={() => { setDraft(request); setRequest(null) }}>
                   Edit request
                 </button>
-                <button className="ghost" onClick={() => { setDraft(''); setRequest(null); setProjectId(null); setProjectName('') }}>
+                <button className="ghost" onClick={() => { setDraft(''); setRequest(null); setProjectId(null); setProjectName(''); setItems([]); setTicked(new Set()); setBriefEdit(null); setQuestionsEdit(null); setFindings(null); setHours({}); setThread(null); setThreadText(''); clearCurrent(kv) }}>
                   New request
                 </button>
               </div>
@@ -575,6 +631,176 @@ export default function App() {
                   </div>
                 )}
               </article>
+
+              <article className="sheet out estimate" id="estimate">
+                <header className="sheet-head">
+                  <span className="num">08</span>
+                  <h3>Estimate breakdown</h3>
+                </header>
+                <p className="hint">
+                  Your rate and your hours. BriefReady adds them up and shows the band you set. Nothing is filled in for you: a row with no hours is left out, and a decision that is still to be confirmed is left out of the total.
+                </p>
+                <div className="est-settings">
+                  <label>
+                    <span>Your hourly rate</span>
+                    <input
+                      inputMode="decimal"
+                      value={est.rate}
+                      placeholder="e.g. 500"
+                      onChange={(e) => setEst((s) => ({ ...s, rate: e.target.value }))}
+                      aria-invalid={estimate.rateProblem !== null}
+                    />
+                  </label>
+                  <label>
+                    <span>Currency</span>
+                    <select value={est.currency} onChange={(e) => setEst((s) => ({ ...s, currency: e.target.value as Currency }))}>
+                      {CURRENCIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Planning band (%)</span>
+                    <input inputMode="decimal" value={est.band} onChange={(e) => setEst((s) => ({ ...s, band: e.target.value }))} aria-invalid={estimate.bandProblem !== null} />
+                  </label>
+                </div>
+                {estimate.rateProblem && (
+                  <p className="est-warn" role="alert">
+                    {estimate.rateProblem}
+                  </p>
+                )}
+                {estimate.bandProblem && <p className="est-warn">{estimate.bandProblem}</p>}
+                {estimate.rows.length === 0 ? (
+                  <p className="empty">Nothing is confirmed yet, so there is nothing to estimate. Confirm a point and it appears here.</p>
+                ) : (
+                  <table className="est-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Confirmed item</th>
+                        <th scope="col">Hours</th>
+                        <th scope="col">Low</th>
+                        <th scope="col">High</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {estimate.rows.map((r) => (
+                        <tr key={r.id} className={r.problem ? 'bad' : undefined}>
+                          <td>{r.text}</td>
+                          <td>
+                            <label className="sr-only" htmlFor={`h-${r.id}`}>
+                              Hours for {r.text}
+                            </label>
+                            <input
+                              id={`h-${r.id}`}
+                              inputMode="decimal"
+                              value={r.hours}
+                              placeholder="hours"
+                              onChange={(e) => setHoursFor(r.id, e.target.value)}
+                              aria-invalid={r.problem !== null}
+                            />
+                            {r.problem && <span className="est-warn">{r.problem}</span>}
+                          </td>
+                          <td>{r.low === null ? '-' : formatMoney(r.low, est.currency)}</td>
+                          <td>{r.high === null ? '-' : formatMoney(r.high, est.currency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {estimate.priced ? (
+                  <p className="est-total">
+                    Total: <b>{formatHours(estimate.hoursTotal)}</b> · {formatMoney(estimate.low, est.currency)} to {formatMoney(estimate.high, est.currency)}{' '}
+                    <span className="note">estimate to confirm, not a quote</span>
+                  </p>
+                ) : (
+                  <p className="note">Enter your rate and the hours to see a total. Nothing is guessed.</p>
+                )}
+                {estimate.excluded.length > 0 && (
+                  <div className="est-excluded">
+                    <h4>Not in the total, because they are still to be confirmed</h4>
+                    <ul>
+                      {estimate.excluded.map((e) => (
+                        <li key={e}>{e}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="row">
+                  <button className="ghost" onClick={async () => say((await copyText(estimateMarkdown(estimate, est))) ? 'Estimate copied' : 'Copy failed')}>
+                    Copy estimate
+                  </button>
+                </div>
+              </article>
+
+              <article className="sheet out thread" id="thread">
+                <header className="sheet-head">
+                  <span className="num">09</span>
+                  <h3>Thread mode</h3>
+                </header>
+                <p className="hint">
+                  Paste the whole thread: the first mail and every reply. BriefReady shows which message first stated each point and which later message changed it, so a change of scope points at a date and a sentence.
+                </p>
+                <label className="sr-only" htmlFor="thread-in">
+                  The thread
+                </label>
+                <textarea
+                  id="thread-in"
+                  className="paper mono"
+                  rows={6}
+                  maxLength={THREAD_MAX}
+                  value={threadText}
+                  onChange={(e) => setThreadText(e.target.value)}
+                  placeholder={'12/5/26, 10:32 AM - Priya: We need a 5 page website by 20 December.\n12/5/26, 11:04 AM - Priya: Actually make that 8 pages.'}
+                />
+                <div className="row">
+                  <button className="primary" onClick={readThread} disabled={!threadText.trim()}>
+                    Read the thread
+                  </button>
+                  {thread && thread.drift.length > 0 && (
+                    <button className="ghost" onClick={async () => say((await copyText(threadSummary(thread))) ? 'What changed copied' : 'Copy failed')}>
+                      Copy what changed
+                    </button>
+                  )}
+                </div>
+                {thread && (
+                  <div className="thread-out" aria-live="polite">
+                    <p className="note">{thread.note}</p>
+                    <ol className="msg-list">
+                      {thread.messages.map((m) => (
+                        <li key={m.n}>
+                          <span className="msg-n">Message {m.n}</span>
+                          {m.who && <span className="msg-who">{m.who}</span>}
+                          {m.when && <span className="msg-when">{m.when}</span>}
+                          <p className="msg-body">{m.body.length > 240 ? `${m.body.slice(0, 240)}…` : m.body}</p>
+                        </li>
+                      ))}
+                    </ol>
+                    {thread.drift.length === 0 ? (
+                      <p className="empty">No point changed after it was first stated.</p>
+                    ) : (
+                      <ul className="drift-list">
+                        {thread.drift.map((p) => (
+                          <li key={p.key} className="drift">
+                            <p className="drift-title">{p.title}</p>
+                            <p className="drift-line">
+                              <span className="tag">First stated</span> message {p.first}
+                              {p.firstWhen ? ` (${p.firstWhen})` : ''}: &ldquo;{p.quote}&rdquo;
+                            </p>
+                            {p.changes.map((c, k) => (
+                              <p key={k} className={`drift-line ${c.kind}`}>
+                                <span className="tag">{c.kind === 'dropped' ? 'Dropped' : 'Changed'}</span> message {c.n}
+                                {c.when ? ` (${c.when})` : ''}: &ldquo;{c.quote}&rdquo;
+                              </p>
+                            ))}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </article>
             </section>
           </div>
         )}
@@ -678,7 +904,7 @@ function Landing(props: { draft: string; setDraft: (s: string) => void; onReview
         <div className="samples">
           <span className="eyebrow">Or try a sample</span>
           <div className="sample-row">
-            {SAMPLES.map((s) => (
+            {SAMPLES.concat(HI_SAMPLES).map((s) => (
               <button type="button" className="sample" key={s.name} onClick={() => onSample(s.text)}>
                 {s.name}
               </button>

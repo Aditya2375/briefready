@@ -4,6 +4,7 @@ import type { Item, ProjectType } from './types'
 export interface KV {
   getItem(k: string): string | null
   setItem(k: string, v: string): void
+  removeItem?(k: string): void
 }
 
 export interface Version {
@@ -51,6 +52,14 @@ function cleanItem(v: unknown): Item | null {
     field: (typeof o.field === 'string' ? o.field : 'scope') as Item['field'],
     quote: (o.quote as string | null) ?? null, start: o.start, end: o.end, priority: pr, source, answer,
   }
+}
+
+/** Validates a list of points from storage. Returns null if any one of them is not usable. */
+export function cleanItems(v: unknown): Item[] | null {
+  if (!Array.isArray(v)) return null
+  const out = v.map(cleanItem)
+  if (out.some((i) => i === null)) return null
+  return out as Item[]
 }
 
 function cleanVersion(v: unknown): Version | null {

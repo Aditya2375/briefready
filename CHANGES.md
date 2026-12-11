@@ -17,11 +17,15 @@ The three improvements first planned for Round 3 are done, plus one more.
 3. Export: Markdown, print to PDF, and a client questionnaire page whose reply is read back in (`src/exporter.ts`).
 4. Scope guard: compare a later client message with the confirmed brief (`src/scope.ts`).
 
-## Planned for Round 3
+## Built in Round 3
 
-1. Hindi and Hinglish requests: detectors and vague-word lists for Devanagari and romanised Hindi.
-2. Estimate breakdown: turn the confirmed checklist into hours and a price range from the freelancer's own rate. No figure is invented; the rate and hours are typed in.
-3. Thread mode: paste a whole email thread and see which message first stated each point and which later message changed it.
+The three improvements named at the end of Round 2, all three delivered:
+
+1. Hindi and Hinglish requests: detectors, vague-word lists and Devanagari deliverables, with the explanation, the rewrites and the questions in the client's language (`src/hindi.ts`).
+2. Estimate breakdown: the confirmed checklist becomes a work breakdown with the freelancer's own rate and hours, a planning band, and everything still to be confirmed listed as excluded. No figure is invented (`src/estimate.ts`).
+3. Thread mode: a whole email or chat thread is split into messages and each point shows which message first stated it and which later message changed or dropped it (`src/thread.ts`).
+
+Also in Round 3: the work in progress survives a refresh (`src/autosave.ts`), a failed render shows a message instead of a blank page (`src/ErrorBoundary.tsx`), two Hindi samples, and 98 tests.
 
 ## Round 2 polish
 - Highlights render as solid spans, so overlapping marks no longer look split mid-word.
